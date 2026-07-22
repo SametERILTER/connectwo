@@ -10,6 +10,14 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// ==============================================================================
+// BACKEND KONFİGÜRASYON AYARLARI
+// ==============================================================================
+// Yerelde çalıştırmak için: IS_LOCAL = true (varsayılan port 8080)
+// Render canlı sunucusu için: IS_LOCAL = false (Render'ın atadığı PORT çevre değişkenini dinler)
+const IS_LOCAL = false
+const LOCAL_PORT = "8080"
+
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
@@ -98,11 +106,16 @@ func main() {
 	http.HandleFunc("/ws/", handleWebSocket)
 
 	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8082"
+	if IS_LOCAL || port == "" {
+		port = LOCAL_PORT
 	}
 
-	log.Printf("Server is running on port %s...\n", port)
+	envMode := "RENDER (Canlı)"
+	if IS_LOCAL {
+		envMode = "YEREL (Local)"
+	}
+
+	log.Printf("Connectwo Backend Mod: %s | Sunucu dinleniyor: port %s...\n", envMode, port)
 	err := http.ListenAndServe(":"+port, nil)
 	if err != nil {
 		log.Fatal("ListenAndServe:", err)
