@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -15,8 +16,9 @@ type Client struct {
 
 // Room represents a room containing up to 2 clients
 type Room struct {
-	Clients map[*Client]bool
-	mu      sync.Mutex // For thread-safe operations on the room
+	Clients      map[*Client]bool
+	mu           sync.Mutex  // For thread-safe operations on the room
+	cleanupTimer *time.Timer // Grace period timer to delete room if empty for too long
 }
 
 // RoomManager holds all active rooms
@@ -45,6 +47,13 @@ func (m *RoomManager) JoinRoom(code string, client *Client) *Room {
 	}
 
 	room.mu.Lock()
+	// Cancel cleanup timer if room is being re-joined before grace period expires
+	if room.cleanupTimer != nil {
+		room.cleanupTimer.Stop()
+		room.cleanupTimer = nil
+		log.Printf("Cleanup timer cancelled for room %s (client joined)\n", code)
+	}
+
 	if len(room.Clients) < 2 {
 		room.Clients[client] = true
 	} else {
@@ -66,12 +75,29 @@ func (m *RoomManager) LeaveRoom(code string, client *Client) {
 		room.mu.Lock()
 		delete(room.Clients, client)
 		isEmpty := len(room.Clients) == 0
-		room.mu.Unlock()
 
 		if isEmpty {
-			delete(m.Rooms, code) // Clean up empty room
-			log.Printf("Room %s is empty and has been deleted.", code)
+			// Stop existing timer if any
+			if room.cleanupTimer != nil {
+				room.cleanupTimer.Stop()
+			}
+			// Set 60s grace period before deleting empty room
+			room.cleanupTimer = time.AfterFunc(60*time.Second, func() {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				r, stillExists := m.Rooms[code]
+				if stillExists {
+					r.mu.Lock()
+					if len(r.Clients) == 0 {
+						delete(m.Rooms, code)
+						log.Printf("Room %s grace period expired and has been deleted.\n", code)
+					}
+					r.mu.Unlock()
+				}
+			})
+			log.Printf("Room %s is empty. Grace period (60s) started.\n", code)
 		}
+		room.mu.Unlock()
 	}
 }
 
@@ -91,3 +117,4 @@ func (r *Room) BroadcastMessage(sender *Client, message []byte) {
 		}
 	}
 }
+

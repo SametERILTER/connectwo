@@ -63,13 +63,14 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Client joined room: %s. Total clients in room: %d\n", roomCode, len(room.Clients))
 
-	// Tell the new client how many people are in the room
+	// Send current room state to the newly connected client
 	stateMsg := fmt.Sprintf(`{"type":"ROOM_STATE", "userCount":%d}`, len(room.Clients))
 	conn.WriteMessage(websocket.TextMessage, []byte(stateMsg))
 
-	// Tell the other client (if any) that someone joined
+	// Broadcast USER_JOINED and ROOM_STATE to existing clients if 2 users are present
 	if len(room.Clients) == 2 {
 		room.BroadcastMessage(client, []byte(`{"type":"USER_JOINED"}`))
+		room.BroadcastMessage(client, []byte(stateMsg))
 	}
 
 	// Listen for incoming messages from this client
