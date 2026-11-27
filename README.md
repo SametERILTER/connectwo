@@ -2,26 +2,6 @@
 
 Connectwo is a real-time two-player mobile application built with React Native (Expo) and a Go WebSocket backend. Two users connect to the same room using a short room code and can switch between four interactive modes: freehand drawing, live chat, photo sharing, and a Draw & Guess (Pictionary) game.
 
-## Project Structure
-
-```text
-Connectwo/
-├── backend/                  # Go WebSocket relay server (deployed on Render)
-│   ├── main.go               # HTTP/WebSocket upgrade, heartbeat, message loop
-│   ├── room.go               # In-memory room manager, 2-client limit, 60s cleanup
-│   ├── go.mod
-│   └── go.sum
-└── Connectwo/                # Expo / React Native mobile application (SDK 58)
-    ├── App.js                # Stack navigation and font loading
-    ├── app.json              # Expo configuration
-    └── src/
-        ├── config/           # Local vs Render WebSocket endpoint settings
-        ├── components/       # BrutalButton, BrutalCard, TopToast, AmbientBackground
-        ├── data/             # Pictionary word bank (categories and difficulties)
-        ├── services/         # WebSocketService and SessionStore
-        └── screens/          # Home, Room, Drawing, Message, Photo, Pictionary
-```
-
 ## Architecture and Backend
 
 The backend is a lightweight Go server using `github.com/gorilla/websocket`. It acts as a real-time message relay without a persistent database; all active rooms are stored in memory inside `RoomManager.Rooms`.
