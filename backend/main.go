@@ -6,17 +6,24 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
 
 // ==============================================================================
-// BACKEND KONFİGÜRASYON AYARLARI
+// BACKEND CONFIGURATION
 // ==============================================================================
-// Yerelde çalıştırmak için: IS_LOCAL = true (varsayılan port 8080)
-// Render canlı sunucusu için: IS_LOCAL = false (Render'ın atadığı PORT çevre değişkenini dinler)
+// Local run: IS_LOCAL = true (default port 8080)
+// Render (live): IS_LOCAL = false (listens on the PORT environment variable set by Render)
 const IS_LOCAL = false
 const LOCAL_PORT = "8080"
+
+const (
+	pongWait       = 60 * time.Second // connection is dropped if no pong/message arrives in this time
+	pingPeriod     = 25 * time.Second // must be less than pongWait
+	maxMessageSize = 3 << 20          // 3 MB (photos are sent as base64 text)
+)
 
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
@@ -34,7 +41,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Room code is required", http.StatusBadRequest)
 		return
 	}
-	
+
 	roomCode := pathParts[2]
 	if roomCode == "" {
 		http.Error(w, "Room code is required", http.StatusBadRequest)
@@ -47,6 +54,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		log.Println("Error upgrading connection:", err)
 		return
 	}
+	conn.SetReadLimit(maxMessageSize)
 
 	client := &Client{
 		Conn:     conn,
@@ -56,19 +64,20 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Join the room
 	room := Manager.JoinRoom(roomCode, client)
 	if room == nil {
-		conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"error", "message":"Oda dolu"}`))
+		client.WriteText([]byte(`{"type":"error", "message":"Room is full"}`))
 		conn.Close()
 		return
 	}
 
-	log.Printf("Client joined room: %s. Total clients in room: %d\n", roomCode, len(room.Clients))
+	userCount := room.Count()
+	log.Printf("Client joined room: %s. Total clients in room: %d\n", roomCode, userCount)
 
 	// Send current room state to the newly connected client
-	stateMsg := fmt.Sprintf(`{"type":"ROOM_STATE", "userCount":%d}`, len(room.Clients))
-	conn.WriteMessage(websocket.TextMessage, []byte(stateMsg))
+	stateMsg := fmt.Sprintf(`{"type":"ROOM_STATE", "userCount":%d}`, userCount)
+	client.WriteText([]byte(stateMsg))
 
 	// Broadcast USER_JOINED and ROOM_STATE to existing clients if 2 users are present
-	if len(room.Clients) == 2 {
+	if userCount == 2 {
 		room.BroadcastMessage(client, []byte(`{"type":"USER_JOINED"}`))
 		room.BroadcastMessage(client, []byte(stateMsg))
 	}
@@ -78,11 +87,37 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 }
 
 func listenToClient(client *Client, room *Room) {
+	done := make(chan struct{})
+
 	defer func() {
+		close(done)
 		Manager.LeaveRoom(client.RoomCode, client)
 		room.BroadcastMessage(client, []byte(`{"type":"USER_LEFT"}`))
 		client.Conn.Close()
 		log.Printf("Client left room: %s\n", client.RoomCode)
+	}()
+
+	// Heartbeat: drop dead connections (mobile network switches, proxy timeouts)
+	client.Conn.SetReadDeadline(time.Now().Add(pongWait))
+	client.Conn.SetPongHandler(func(string) error {
+		client.Conn.SetReadDeadline(time.Now().Add(pongWait))
+		return nil
+	})
+
+	go func() {
+		ticker := time.NewTicker(pingPeriod)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				// WriteControl is safe to call concurrently with other writers
+				if err := client.Conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)); err != nil {
+					return
+				}
+			case <-done:
+				return
+			}
+		}
 	}()
 
 	for {
@@ -94,6 +129,7 @@ func listenToClient(client *Client, room *Room) {
 			}
 			break
 		}
+		client.Conn.SetReadDeadline(time.Now().Add(pongWait))
 
 		// We only care about text messages for drawing data
 		if messageType == websocket.TextMessage {
@@ -111,12 +147,12 @@ func main() {
 		port = LOCAL_PORT
 	}
 
-	envMode := "RENDER (Canlı)"
+	envMode := "RENDER (Live)"
 	if IS_LOCAL {
-		envMode = "YEREL (Local)"
+		envMode = "LOCAL"
 	}
 
-	log.Printf("Connectwo Backend Mod: %s | Sunucu dinleniyor: port %s...\n", envMode, port)
+	log.Printf("Connectwo Backend Mode: %s | Server listening on port %s...\n", envMode, port)
 	err := http.ListenAndServe(":"+port, nil)
 	if err != nil {
 		log.Fatal("ListenAndServe:", err)

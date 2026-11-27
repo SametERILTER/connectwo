@@ -8,10 +8,21 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+const writeWait = 10 * time.Second
+
 // Client represents a single websocket connection
 type Client struct {
 	Conn     *websocket.Conn
 	RoomCode string
+	writeMu  sync.Mutex // gorilla/websocket allows only one concurrent writer per connection
+}
+
+// WriteText sends a text message; safe to call from multiple goroutines.
+func (c *Client) WriteText(message []byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
+	return c.Conn.WriteMessage(websocket.TextMessage, message)
 }
 
 // Room represents a room containing up to 2 clients
@@ -19,6 +30,13 @@ type Room struct {
 	Clients      map[*Client]bool
 	mu           sync.Mutex  // For thread-safe operations on the room
 	cleanupTimer *time.Timer // Grace period timer to delete room if empty for too long
+}
+
+// Count returns the number of connected clients (thread-safe).
+func (r *Room) Count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.Clients)
 }
 
 // RoomManager holds all active rooms
@@ -108,8 +126,7 @@ func (r *Room) BroadcastMessage(sender *Client, message []byte) {
 
 	for client := range r.Clients {
 		if client != sender {
-			err := client.Conn.WriteMessage(websocket.TextMessage, message)
-			if err != nil {
+			if err := client.WriteText(message); err != nil {
 				log.Println("Error broadcasting to client:", err)
 				client.Conn.Close()
 				delete(r.Clients, client)
@@ -117,4 +134,3 @@ func (r *Room) BroadcastMessage(sender *Client, message []byte) {
 		}
 	}
 }
-
