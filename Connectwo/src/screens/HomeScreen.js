@@ -2,11 +2,14 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, StyleSheet, KeyboardAvoidingView, Platform, SafeAreaView, useWindowDimensions } from 'react-native';
 import AmbientBackground from '../components/AmbientBackground';
 import BrutalButton from '../components/BrutalButton';
+import TopToast from '../components/TopToast';
 
 export default function HomeScreen({ navigation }) {
   const { width: windowWidth } = useWindowDimensions();
   const isTablet = windowWidth > 500;
   const [roomCode, setRoomCode] = useState('');
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
 
   const handleCreateRoom = () => {
     // Rastgele 5 haneli kod oluştur
@@ -18,12 +21,19 @@ export default function HomeScreen({ navigation }) {
     if (roomCode.trim().length > 0) {
       navigation.navigate('Room', { roomCode: roomCode.trim().toUpperCase(), isCreator: false });
     } else {
-      alert("Please enter a valid room code.");
+      setToastMessage('Please enter a valid room code.');
+      setToastVisible(true);
     }
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <TopToast
+        message={toastMessage}
+        visible={toastVisible}
+        icon="alert-circle-outline"
+        onDismiss={() => setToastVisible(false)}
+      />
       <AmbientBackground />
       <KeyboardAvoidingView 
         style={styles.container} 

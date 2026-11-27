@@ -26,6 +26,7 @@ const SCREEN_NAMES = {
 
 export default function RoomScreen({ route, navigation }) {
   const { roomCode, isCreator } = route.params;
+  const [isServerConnected, setIsServerConnected] = useState(WebSocketService.isConnected);
   const [isOpponentConnected, setIsOpponentConnected] = useState(false);
   const [opponentScreen, setOpponentScreen] = useState(WebSocketService.opponentCurrentScreen || 'Room');
   const [toastMessage, setToastMessage] = useState('');
@@ -46,8 +47,10 @@ export default function RoomScreen({ route, navigation }) {
   );
 
   useEffect(() => {
+    setIsServerConnected(WebSocketService.isConnected);
     setIsOpponentConnected(WebSocketService.isOpponentConnected);
     setOpponentScreen(WebSocketService.opponentCurrentScreen || 'Room');
+    WebSocketService.addConnectionListener(setIsServerConnected);
     WebSocketService.connect(roomCode);
 
     const handleMessage = (e) => {
@@ -88,6 +91,7 @@ export default function RoomScreen({ route, navigation }) {
 
     return () => {
       WebSocketService.removeListener(handleMessage);
+      WebSocketService.removeConnectionListener(setIsServerConnected);
     };
   }, [roomCode, isCreator]);
 
@@ -204,7 +208,9 @@ export default function RoomScreen({ route, navigation }) {
             <Text style={styles.backButtonText}>← Leave</Text>
           </BrutalButton>
           <View style={styles.headerRight}>
-            {isOpponentConnected ? (
+            {!isServerConnected ? (
+              <Text style={styles.connectingText}>Connecting...</Text>
+            ) : isOpponentConnected ? (
               <Text style={styles.participantText}>1 Guest Joined</Text>
             ) : (
               <Text style={styles.waitingText}>Waiting...</Text>
@@ -368,6 +374,11 @@ const styles = StyleSheet.create({
   participantText: {
     fontFamily: 'BitcountSingle_600SemiBold',
     color: '#10B981',
+    fontSize: 14,
+  },
+  connectingText: {
+    fontFamily: 'BitcountSingle_600SemiBold',
+    color: '#FACC15',
     fontSize: 14,
   },
   waitingText: {

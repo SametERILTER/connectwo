@@ -21,7 +21,13 @@
     },
     "plugins": [
       "expo-font",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Connectwo to access your camera to take and share photos in your room."
+        }
+      ]
     ],
     "extra": {
       "eas": {

@@ -5,14 +5,29 @@ import { SessionStore } from './SessionStore';
 export const WebSocketService = {
   ws: null,
   currentRoomCode: null,
+  isConnected: false,
   isOpponentConnected: false,
   opponentCurrentScreen: 'Room',
   myCurrentScreen: 'Room',
   myIsCreator: false,
   lastError: null,
   listeners: new Set(),
+  connectionListeners: new Set(),
   reconnectTimer: null,
   appStateSubscription: null,
+
+  notifyConnection: (connected) => {
+    WebSocketService.isConnected = connected;
+    WebSocketService.connectionListeners.forEach((cb) => cb(connected));
+  },
+
+  addConnectionListener: (cb) => {
+    WebSocketService.connectionListeners.add(cb);
+  },
+
+  removeConnectionListener: (cb) => {
+    WebSocketService.connectionListeners.delete(cb);
+  },
 
   initAppStateListener: () => {
     if (!WebSocketService.appStateSubscription) {
@@ -56,6 +71,7 @@ export const WebSocketService = {
     }
 
     WebSocketService.currentRoomCode = roomCode;
+    WebSocketService.notifyConnection(false);
     const wsUrl = getWsUrl(roomCode);
     console.log('Connecting WebSocket to:', wsUrl);
 
@@ -69,6 +85,7 @@ export const WebSocketService = {
           clearTimeout(WebSocketService.reconnectTimer);
           WebSocketService.reconnectTimer = null;
         }
+        WebSocketService.notifyConnection(true);
         if (onConnectChange) onConnectChange(true);
 
         // Send screen state upon connect if known
@@ -120,6 +137,7 @@ export const WebSocketService = {
         console.log('WebSocket closed:', e.reason);
         WebSocketService.isOpponentConnected = false;
         WebSocketService.opponentCurrentScreen = 'Room';
+        WebSocketService.notifyConnection(false);
         if (onConnectChange) onConnectChange(false);
 
         // Auto reconnect if room code is still set and not explicitly disconnected
@@ -188,7 +206,9 @@ export const WebSocketService = {
       WebSocketService.ws = null;
     }
     WebSocketService.listeners.clear();
+    WebSocketService.connectionListeners.clear();
     WebSocketService.isOpponentConnected = false;
+    WebSocketService.isConnected = false;
     SessionStore.reset();
   }
 };
